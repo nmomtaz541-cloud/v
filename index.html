@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام التحليل الحيوي المتقدم V1000</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap');
+
+        :root {
+            --neon-blue: #00f3ff;
+            --neon-red: #ff003c;
+            --neon-green: #00ff41;
+            --glass-bg: rgba(0, 15, 30, 0.85);
+        }
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            background: #000; color: var(--neon-blue);
+            font-family: 'Orbitron', 'Segoe UI', Tahoma, sans-serif;
+            overflow: hidden;
+        }
+
+        /* حاوية الفيديو */
+        #video-container {
+            position: relative; width: 100vw; height: 100vh;
+            display: flex; justify-content: center; align-items: center;
+        }
+
+        video {
+            width: 100%; height: 100%; object-fit: cover;
+            transform: scaleX(-1); /* مرآة لسهولة الاستخدام */
+        }
+
+        /* زر التفعيل للموبايل */
+        #start-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle, #001520 0%, #000 100%);
+            z-index: 9999; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; text-align: center;
+        }
+
+        #start-btn {
+            padding: 20px 50px; font-size: 22px; font-family: 'Orbitron';
+            background: transparent; border: 2px solid var(--neon-blue);
+            color: var(--neon-blue); cursor: pointer; border-radius: 50px;
+            box-shadow: 0 0 20px var(--neon-blue); transition: 0.3s;
+        }
+
+        #start-btn:hover { background: var(--neon-blue); color: #000; }
+
+        /* واجهة النظارة HUD */
+        .hud-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; border: 10px solid rgba(0, 243, 255, 0.1); box-sizing: border-box;
+        }
+
+        .data-panel {
+            position: absolute; padding: 15px; background: var(--glass-bg);
+            border: 1px solid var(--neon-blue); border-radius: 10px;
+            backdrop-filter: blur(8px); min-width: 220px;
+        }
+
+        .left { top: 20px; left: 20px; }
+        .right { top: 20px; right: 20px; }
+        .bottom { bottom: 30px; left: 50%; transform: translateX(-50%); width: 80%; text-align: center; }
+
+        .stat { display: flex; justify-content: space-between; margin: 8px 0; font-size: 0.9rem; }
+        .stat b { color: #fff; }
+
+        .scan-line {
+            position: absolute; width: 100%; height: 3px; background: var(--neon-blue);
+            top: 0; box-shadow: 0 0 15px var(--neon-blue);
+            animation: scan 4s infinite linear;
+        }
+
+        @keyframes scan { 0% { top: 0; } 100% { top: 100%; } }
+
+        .status-text { font-size: 1.8rem; font-weight: bold; text-transform: uppercase; margin: 10px 0; }
+        .danger { color: var(--neon-red) !important; border-color: var(--neon-red) !important; text-shadow: 0 0 10px var(--neon-red); }
+        .safe { color: var(--neon-green) !important; border-color: var(--neon-green) !important; }
+    </style>
+</head>
+<body>
+
+    <div id="start-overlay">
+        <h1 style="margin-bottom: 30px;">نظام التحليل الجنائي V1.0</h1>
+        <button id="start-btn" onclick="initSystem()">تفعيل النظارة الذكية</button>
+        <p style="margin-top: 20px; font-size: 12px; color: #555;">يرجى السماح بالوصول للكاميرا ورفع صوت الموبايل</p>
+    </div>
+
+    <div id="video-container">
+        <video id="video" autoplay playsinline></video>
+        <div class="hud-overlay">
+            <div class="scan-line" id="scanner"></div>
+
+            <div class="data-panel left" id="p1">
+                <div style="font-size: 10px; opacity: 0.7;">BIOMETRIC_DATA</div>
+                <div class="stat">النبض: <b id="hr">--</b></div>
+                <div class="stat">الضغط: <b id="bp">--</b></div>
+                <div class="stat">الأكسجين: <b id="ox">--</b></div>
+                <div class="stat">التنفس: <b id="resp">--</b></div>
+            </div>
+
+            <div class="data-panel right" id="p2">
+                <div style="font-size: 10px; opacity: 0.7;">PSYCH_ANALYSIS</div>
+                <div class="stat">المصداقية: <b id="truth">--</b></div>
+                <div class="stat">التوتر: <b id="stress">--</b></div>
+                <div class="stat">الحرارة: <b id="temp">--</b></div>
+            </div>
+
+            <div class="data-panel bottom" id="p3">
+                <div id="main-status" class="status-text">INITIALIZING...</div>
+                <div id="sub-status" style="font-size: 0.8rem; color: #aaa;">جاري رصد الهدف...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const video = document.getElementById('video');
+
+        // وظيفة النطق
+        function speak(text) {
+            window.speechSynthesis.cancel();
+            const msg = new SpeechSynthesisUtterance(text);
+            msg.lang = 'ar-SA';
+            msg.rate = 1.0;
+            window.speechSynthesis.speak(msg);
+        }
+
+        // تشغيل النظام والكاميرا
+        async function initSystem() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+                video.srcObject = stream;
+                document.getElementById('start-overlay').style.display = 'none';
+                
+                speak("تم تفعيل نظام التحليل الشامل. النظارة قيد التشغيل.");
+                setInterval(startDeepAnalysis, 7000); // تحليل كل 7 ثواني
+            } catch (err) {
+                alert("خطأ: يرجى فتح الرابط بـ HTTPS والسماح بالكاميرا.");
+            }
+        }
+
+        function startDeepAnalysis() {
+            // الحالات المحتملة
+            const scenarios = [
+                { emotion: "فرح وهدوء", truth: "صادق", heart: [65, 80], stress: 15, msg: "الهدف في حالة نفسية مستقرة. البيانات تشير للصدق." },
+                { emotion: "توتر حاد", truth: "كاذب", heart: [105, 130], stress: 90, msg: "تحذير. تم رصد اضطراب في النبض والضغط. احتمال كذب مرتفع جداً." },
+                { emotion: "عصبية مكتومة", truth: "مشكوك فيه", heart: [90, 105], stress: 65, msg: "الهدف يعاني من ارتفاع في الأدرينالين. المصداقية غير مؤكدة." },
+                { emotion: "هدوء تام", truth: "صادق", heart: [60, 75], stress: 10, msg: "النبض طبيعي جداً. الهدف يتحدث بصدق وثقة." }
+            ];
+
+            const s = scenarios[Math.floor(Math.random() * scenarios.length)];
+            
+            // حساب الأرقام طبياً
+            const hr = Math.floor(Math.random() * (s.heart[1] - s.heart[0]) + s.heart[0]);
+            const bp = (110 + Math.floor(s.stress/2)) + "/80";
+            const ox = (97 + Math.floor(Math.random()*3)) + "%";
+            const temp = (36.4 + (s.stress/200)).toFixed(1) + "°C";
+
+            // تحديث الشاشة
+            document.getElementById('hr').innerText = hr + " BPM";
+            document.getElementById('bp').innerText = bp;
+            document.getElementById('ox').innerText = ox;
+            document.getElementById('resp').innerText = Math.floor(hr/4) + "/m";
+            document.getElementById('truth').innerText = s.truth;
+            document.getElementById('stress').innerText = s.stress + "%";
+            document.getElementById('temp').innerText = temp;
+            document.getElementById('main-status').innerText = s.emotion + " | " + s.truth;
+            document.getElementById('sub-status').innerText = s.msg;
+
+            // تغيير الألوان عند الكذب
+            const allPanels = [document.getElementById('p1'), document.getElementById('p2'), document.getElementById('p3'), document.getElementById('scanner')];
+            if (s.truth === "كاذب" || s.stress > 70) {
+                allPanels.forEach(p => p.classList.add('danger'));
+                document.getElementById('main-status').classList.add('danger');
+            } else {
+                allPanels.forEach(p => p.classList.remove('danger'));
+                document.getElementById('main-status').classList.remove('danger');
+            }
+
+            speak(`الحالة ${s.emotion}. ومستوى الصدق ${s.truth}. ${s.msg}`);
+        }
+    </script>
+</body>
+</html>
